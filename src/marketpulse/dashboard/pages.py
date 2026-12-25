@@ -7,7 +7,7 @@ from dash import dcc, html
 
 from marketpulse import analytics
 from marketpulse.comparison import Comparison
-from marketpulse.config import RISK_FREE_RATE
+from marketpulse.config import RISK_FREE_RATE, Instrument
 from marketpulse.dashboard import figures
 
 CURRENCY = {"USD": "$", "EUR": "€"}
@@ -25,14 +25,50 @@ def _number(value: float, pattern: str = ".2f") -> str:
 
 
 def swatch(position: int) -> html.Span:
-    """Small coloured dash that links a name to its line."""
+    """Small coloured square that links a name to its line."""
     return html.Span(className=f"swatch swatch-{position}")
 
 
-def panel(title: str, hint: str, *content) -> html.Section:
-    return html.Section(
-        [html.H2(title), html.P(hint, className="hint"), *content],
-        className="panel",
+def section(title: str, note: str, *content) -> html.Section:
+    """A title, a short note on the same line, a rule, then the content."""
+    header = html.Div([html.H2(title), html.P(note)], className="section-title")
+    return html.Section([header, *content])
+
+
+def quotes(result: Comparison) -> list:
+    """Last close, daily change and range of the three series."""
+    return [
+        _quote(i, item, analytics.quote(result.prices[item.symbol]), result.period)
+        for i, item in enumerate(result.series)
+    ]
+
+
+def _quote(position: int, item: Instrument, data: analytics.Quote, period: str) -> html.Div:
+    tone = "up" if data.change >= 0 else "down"
+    change = f"{_number(data.change, '+,.2f')} ({_number(data.change_rate, '+.2%')})"
+    ticker = [] if item.short == item.name else [html.Span(item.short, className="ticker")]
+    return html.Div(
+        [
+            html.P([swatch(position), html.Strong(item.name), *ticker]),
+            html.P(
+                [
+                    html.Span(f"{data.last:,.2f}", className="last"),
+                    html.Span(change, className=f"change {tone}"),
+                ]
+            ),
+            html.P(
+                [
+                    html.Span(f"{period} range"),
+                    html.Span(f"{data.low:,.2f}"),
+                    html.Span(
+                        html.Span(style={"left": f"{data.position:.1%}"}), className="range-bar"
+                    ),
+                    html.Span(f"{data.high:,.2f}"),
+                ],
+                className="range",
+            ),
+        ],
+        className="quote",
     )
 
 
@@ -48,108 +84,93 @@ def chart(figure, description: str) -> html.Div:
 # ---------------------------------------------------------------- Dashboard
 
 
-def metric_card(result: Comparison, title: str, hint: str, field: str, formatter) -> html.Section:
-    rows = [
-        html.Div(
-            [
-                html.Dt([swatch(i), item.short]),
-                html.Dd(formatter(getattr(result.metrics[item.symbol], field))),
-            ],
-            className="metric-row",
-        )
-        for i, item in enumerate(result.series)
-    ]
-    return panel(title, hint, html.Dl(rows, className="metric"))
+# Label, field of Metrics, format.
+INDICATORS = (
+    ("Performance", "performance", "+.1%"),
+    ("Annual volatility", "volatility", ".1%"),
+    ("Sharpe ratio", "sharpe", ".2f"),
+    ("Max drawdown", "max_drawdown", ".1%"),
+    ("Beta", "beta", ".2f"),
+    ("Correlation", "correlation", ".2f"),
+    ("Best day", "best_day", "+.1%"),
+    ("Worst day", "worst_day", "+.1%"),
+    ("Days ahead of the index", "days_ahead", ".0%"),
+)
+KEY_DATA = INDICATORS[:5]
 
 
 def dashboard(result: Comparison) -> list:
     headline, detail = result.verdict()
-    _, limit = figures.pulse_data(result)
+    symbol = CURRENCY[result.market.currency]
+    start = result.prices.index[0]
     return [
-        panel(
-            "Performance comparison",
-            "Every line starts at 100, so the height is the gain or loss since the first day.",
-            chart(figures.performance_chart(result), f"Base 100 line chart. {headline}. {detail}"),
-            html.H2("Daily pulse", className="second-title"),
-            html.P(
-                "Each bar is one day's return minus the index. Up means the stock beat it. "
-                f"Bars are cut at {limit} points: hover to read the exact value.",
-                className="hint",
-            ),
+        section(
+            "Relative performance",
+            "First day = 100",
             chart(
-                figures.pulse_chart(result),
-                f"Daily return of {result.first.short} and {result.second.short} "
-                f"minus the {result.index.short}.",
+                figures.performance_chart(result),
+                f"Base 100 line chart. {headline}. {detail} Below, daily return of each "
+                f"instrument minus the {result.index.short}.",
             ),
         ),
         html.Div(
             [
-                metric_card(
-                    result,
-                    "Performance",
-                    "Price change over the period",
-                    "performance",
-                    lambda v: percent(v, signed=True),
-                ),
-                metric_card(
-                    result,
-                    "Annual volatility",
-                    "How strongly the price swings",
-                    "volatility",
-                    percent,
-                ),
-                metric_card(
-                    result,
-                    "Sharpe ratio",
-                    f"Return per unit of risk, above a {RISK_FREE_RATE:.0%} safe rate",
-                    "sharpe",
-                    _number,
+                section("Key data", f"{result.period} period", indicator_table(result, KEY_DATA)),
+                section(
+                    "Investment simulator",
+                    f"Bought on {start:%d %b %Y}, without fees or dividends",
+                    html.Div(
+                        [
+                            html.Label(f"Amount ({symbol})", htmlFor="amount"),
+                            dcc.Input(
+                                id="amount",
+                                type="number",
+                                min=1,
+                                max=1_000_000_000,
+                                step=1,
+                                value=1000,
+                                persistence=True,
+                                persistence_type="session",
+                            ),
+                        ],
+                        className="amount",
+                    ),
+                    html.Div(id="simulation", **{"aria-live": "polite"}),
                 ),
             ],
-            className="grid-3",
-        ),
-        html.Section(
-            [
-                html.Div(
-                    [
-                        html.H2(
-                            html.Label(
-                                f"If you had invested ({CURRENCY[result.market.currency]})",
-                                htmlFor="amount",
-                            )
-                        ),
-                        html.P(
-                            "On the first day of the period, before fees and dividends.",
-                            className="hint",
-                        ),
-                    ]
-                ),
-                dcc.Input(
-                    id="amount",
-                    type="number",
-                    min=1,
-                    max=1_000_000_000,
-                    step=1,
-                    value=1000,
-                    persistence=True,
-                    persistence_type="session",
-                ),
-                html.Div(id="simulation", className="simulation", **{"aria-live": "polite"}),
-            ],
-            className="panel simulator",
+            className="grid-2",
         ),
     ]
 
 
-def simulation(result: Comparison, amount: float) -> list:
+def simulation(result: Comparison, amount: float) -> html.Div:
     symbol = CURRENCY[result.market.currency]
     final = analytics.simulate_investment(result.prices, amount)
-    return [
-        html.Div(
-            [swatch(i), html.Span(item.short), html.Strong(f"{symbol}{final[item.symbol]:,.0f}")]
-        )
-        for i, item in enumerate(result.series)
+    values = [final[item.symbol] for item in result.series]
+    rows = [
+        html.Tr(
+            [
+                html.Th("Value today", scope="row"),
+                *(html.Td(f"{symbol}{value:,.0f}") for value in values),
+            ]
+        ),
+        html.Tr(
+            [
+                html.Th("Gain or loss", scope="row"),
+                *(_signed(f"{symbol}{abs(v - amount):,.0f}", v - amount) for v in values),
+            ]
+        ),
     ]
+    return html.Div(
+        html.Table([_header(result, "Result"), html.Tbody(rows)]), className="table-scroll"
+    )
+
+
+def _signed(text: str, value: float) -> html.Td:
+    """A gain or a loss: the sign is written, the colour repeats it."""
+    return html.Td(
+        f"{'+' if value >= 0 else MINUS}{text}", className="up" if value >= 0 else "down"
+    )
 
 
 # ---------------------------------------------------------------- Analytics
@@ -160,30 +181,30 @@ def analytics_page(result: Comparison) -> list:
     return [
         html.Div(
             [
-                panel(
+                section(
                     "Risk and return",
-                    "Higher is a better return. Further right is a rougher ride.",
+                    "Performance against annual volatility",
                     chart(
                         figures.risk_return_chart(result),
                         "Performance against volatility for each series. Values are in the table.",
                     ),
                 ),
-                panel(
+                section(
                     "All indicators",
-                    f"Compared with the {result.index.name}.",
+                    f"Compared with the {result.index.name}",
                     indicator_table(result),
                 ),
             ],
             className="grid-2",
         ),
-        panel(
+        section(
             "Drawdown",
-            "How far each price is below its highest level so far.",
+            "Distance below the highest close so far",
             chart(figures.drawdown_chart(result), "Distance from the previous peak over time."),
         ),
-        panel(
+        section(
             "Rolling volatility",
-            "Annual volatility measured over the last 21 trading days.",
+            "Annualised, over the last 21 trading days",
             chart(volatility, "Volatility over a moving month.")
             if volatility
             else html.P(
@@ -191,9 +212,9 @@ def analytics_page(result: Comparison) -> list:
                 className="empty",
             ),
         ),
-        panel(
+        section(
             "Monthly returns",
-            "The first and last months may cover only a few days.",
+            "First and last months can be partial",
             monthly_table(result),
         ),
     ]
@@ -204,27 +225,19 @@ def _header(result: Comparison, first: str) -> html.Thead:
     return html.Thead(html.Tr([html.Th(first, scope="col"), *names]))
 
 
-def indicator_table(result: Comparison) -> html.Div:
-    rows = [
-        ("Performance", "performance", lambda v: percent(v, signed=True)),
-        ("Annual volatility", "volatility", percent),
-        ("Sharpe ratio", "sharpe", _number),
-        ("Max drawdown", "max_drawdown", percent),
-        ("Beta", "beta", _number),
-        ("Correlation", "correlation", _number),
-        ("Best day", "best_day", lambda v: percent(v, signed=True)),
-        ("Worst day", "worst_day", lambda v: percent(v, signed=True)),
-        ("Days ahead of the index", "days_ahead", lambda v: f"{v:.0%}"),
-    ]
+def indicator_table(result: Comparison, indicators: tuple = INDICATORS) -> html.Div:
     body = []
-    for label, field, formatter in rows:
-        cells = [
-            "\u2013"
-            if field == "days_ahead" and item == result.index
-            else formatter(getattr(result.metrics[item.symbol], field))
-            for item in result.series
-        ]
-        body.append(html.Tr([html.Th(label, scope="row"), *map(html.Td, cells)]))
+    for label, field, pattern in indicators:
+        cells = []
+        for item in result.series:
+            value = getattr(result.metrics[item.symbol], field)
+            if field == "performance":
+                cells.append(_signed(format(abs(value), ".1%"), value))
+            elif field == "days_ahead" and item == result.index:
+                cells.append(html.Td("\u2013"))
+            else:
+                cells.append(html.Td(_number(value, pattern)))
+        body.append(html.Tr([html.Th(label, scope="row"), *cells]))
     table = html.Table([_header(result, "Indicator"), html.Tbody(body)])
     return html.Div(table, className="table-scroll")
 
@@ -238,7 +251,7 @@ def monthly_table(result: Comparison) -> html.Div:
         for item in result.series:
             value = row[item.symbol]
             tone = "gain" if value >= 0 else "loss"
-            strength = f"{abs(value) / limit * 60:.0f}%"
+            strength = f"{abs(value) / limit * 45:.0f}%"
             cells.append(
                 html.Td(
                     percent(value, signed=True),
@@ -284,9 +297,9 @@ def data_page(result: Comparison) -> list:
     return [
         html.Div(
             [
-                panel(
-                    "Where the prices come from",
-                    "Daily closes, without reinvested dividends.",
+                section(
+                    "Source",
+                    "Daily closes, dividends not included",
                     html.Dl(
                         [
                             html.Div([html.Dt(k), html.Dd(v)], className="metric-row")
@@ -295,9 +308,9 @@ def data_page(result: Comparison) -> list:
                         className="metric",
                     ),
                 ),
-                panel(
+                section(
                     "Identifiers",
-                    "Bloomberg codes are listed for reference. The app reads Yahoo Finance only.",
+                    "Bloomberg codes are for reference only",
                     html.Div(
                         html.Table(
                             [
@@ -319,9 +332,9 @@ def data_page(result: Comparison) -> list:
             ],
             className="grid-2",
         ),
-        panel(
+        section(
             "Closing prices",
-            "Most recent day first.",
+            "Most recent day first",
             html.Button("Download CSV", id="download-button", className="button", n_clicks=0),
             price_table(result),
         ),
@@ -365,18 +378,19 @@ def about() -> list:
         ("Beta", "covariance with the index ÷ variance of the index"),
     ]
     return [
-        panel(
+        section(
             "The question",
-            "Did these two stocks do better than their market, and at what risk?",
+            "What the application answers",
             html.P(
+                "Did these two stocks do better than their market, and at what risk? "
                 "MarketPulse compares two instruments with one reference index over up to one "
                 "year. All three are measured on the same trading days, so a holiday in one "
                 "market cannot distort the result."
             ),
         ),
-        panel(
+        section(
             "How each number is computed",
-            "252 is the usual number of trading days in a year.",
+            "252 trading days in a year",
             html.Dl(
                 [html.Div([html.Dt(k), html.Dd(v)], className="formula") for k, v in method],
                 className="formulas",
@@ -384,9 +398,9 @@ def about() -> list:
         ),
         html.Div(
             [
-                panel(
+                section(
                     "Keep in mind",
-                    "What these numbers do not say.",
+                    "What these numbers do not say",
                     html.Ul(
                         [
                             html.Li("Past performance says nothing certain about the future."),
@@ -396,9 +410,9 @@ def about() -> list:
                         ]
                     ),
                 ),
-                panel(
+                section(
                     "Team G06 - T05",
-                    "ESILV, Python, Git and Linux module.",
+                    "ESILV, Python, Git and Linux",
                     html.Ul(
                         [
                             html.Li(name)

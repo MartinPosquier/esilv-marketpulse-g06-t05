@@ -12,7 +12,7 @@ calcule les indicateurs et les affiche dans un dashboard Dash ou dans le termina
 ## Démonstration (5 minutes)
 
 1. `make run`, puis ouvrir <http://127.0.0.1:8050>.
-2. Lire le titre : il est calculé, il change avec la sélection.
+2. Lire la phrase sous le titre : elle est calculée, elle change avec la sélection.
 3. Passer sur 6M, puis sur le marché France.
 4. Page Analytics : comparer le risque et le rendement des trois séries.
 5. Page Data : montrer la source et télécharger le CSV.

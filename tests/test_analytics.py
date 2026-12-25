@@ -101,3 +101,15 @@ def test_summary_of_the_index_against_itself(prices):
     assert index.beta == pytest.approx(1)
     assert index.correlation == pytest.approx(1)
     assert index.days_ahead == 0
+
+
+def test_quote(prices):
+    quote = analytics.quote(prices["A"])
+    assert (quote.last, quote.low, quote.high) == (66, 44, 66)
+    assert quote.change == pytest.approx(22)
+    assert quote.change_rate == pytest.approx(0.5)
+    assert quote.position == 1
+
+
+def test_quote_of_a_flat_series_sits_in_the_middle():
+    assert analytics.quote(pd.Series([5.0, 5.0])).position == 0.5
