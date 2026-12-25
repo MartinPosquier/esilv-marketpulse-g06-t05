@@ -24,6 +24,35 @@ class Metrics:
     days_ahead: float
 
 
+@dataclass(frozen=True)
+class Quote:
+    """Last close, change since the previous close, and range of closes over the period."""
+
+    last: float
+    change: float
+    change_rate: float
+    low: float
+    high: float
+
+    @property
+    def position(self) -> float:
+        """Where the last close sits in the range: 0 at the low, 1 at the high."""
+        width = self.high - self.low
+        return (self.last - self.low) / width if width else 0.5
+
+
+def quote(closes: pd.Series) -> Quote:
+    """Summarise one series the way an exchange does."""
+    last, previous = float(closes.iloc[-1]), float(closes.iloc[-2])
+    return Quote(
+        last=last,
+        change=last - previous,
+        change_rate=last / previous - 1,
+        low=float(closes.min()),
+        high=float(closes.max()),
+    )
+
+
 def select_window(prices: pd.DataFrame, symbols: list[str], months: int) -> pd.DataFrame:
     """Keep ``symbols`` over the last ``months``, on days when all of them have a price.
 

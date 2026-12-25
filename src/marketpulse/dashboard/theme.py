@@ -1,16 +1,20 @@
 """Colours shared with the Figma file. The same names exist in ``assets/style.css``."""
 
-SURFACE = "#1D1145"
-RAISED = "#2A1B60"
-LINE = "#3D2C7D"
-TEXT = "#F6F3FF"
-MUTED = "#B9AEE0"
+PAGE = "#FFFFFF"
+GRID = "#E4E9ED"
+STRONG = "#8593A1"
+INK = "#14212E"
+MUTED = "#52616F"
 
-# Fixed by role, so instrument A stays magenta whatever the market or the ranking.
-# Checked for colour-blind readers on SURFACE. The index is neutral: it is the reference.
-FIRST = "#F0308C"
-SECOND = "#1FA2F0"
-INDEX = "#E9E4F7"
+# Fixed by role, so instrument A stays blue whatever the market or the ranking.
+# Checked for colour-blind readers on PAGE. The index is neutral: it is the reference.
+FIRST = "#0B66C3"
+SECOND = "#B85905"
+INDEX = "#56636F"
 SERIES = (FIRST, SECOND, INDEX)
 
-BODY_FONT = "Figtree, system-ui, sans-serif"
+# Reserved for gains and losses, as on an exchange. The sign or position says it too.
+UP = "#0B7A43"
+DOWN = "#C0262D"
+
+FONT = "IBM Plex Sans, system-ui, sans-serif"

@@ -21,7 +21,7 @@ def layout() -> html.Div:
             html.Header(
                 [
                     dcc.Link(
-                        [html.Img(src="/assets/logo.svg", alt="", width=40), "MarketPulse"],
+                        [html.Img(src="/assets/logo.svg", alt="", width=32), "MarketPulse"],
                         href="/",
                         className="brand",
                     ),
@@ -31,45 +31,61 @@ def layout() -> html.Div:
             html.Main(
                 [
                     html.Div(
-                        [html.H1(id="headline"), html.P(id="detail")],
-                        className="verdict",
-                        **{"aria-live": "polite"},
+                        [
+                            html.Div(
+                                [html.H1(id="headline"), html.P(id="detail")],
+                                className="title",
+                                **{"aria-live": "polite"},
+                            ),
+                            html.Div(
+                                [
+                                    field(
+                                        "Market",
+                                        dcc.Dropdown(
+                                            id="market",
+                                            options=[
+                                                {
+                                                    "label": f"{m.label}, vs {m.index.short}",
+                                                    "value": m.key,
+                                                }
+                                                for m in MARKETS.values()
+                                            ],
+                                            value=market.key,
+                                            clearable=False,
+                                            searchable=False,
+                                        ),
+                                    ),
+                                    field(
+                                        [pages.swatch(0), "Instrument A"],
+                                        dcc.Dropdown(
+                                            id="first",
+                                            # Dash clears a value missing from the options,
+                                            # so both must be there from the start.
+                                            options=instrument_options(market.key, taken=second),
+                                            value=first,
+                                            clearable=False,
+                                        ),
+                                    ),
+                                    field(
+                                        [pages.swatch(1), "Instrument B"],
+                                        dcc.Dropdown(
+                                            id="second",
+                                            options=instrument_options(market.key, taken=first),
+                                            value=second,
+                                            clearable=False,
+                                        ),
+                                    ),
+                                ],
+                                id="controls",
+                                className="controls",
+                            ),
+                        ],
+                        className="heading",
                     ),
+                    html.Div(id="notice"),
+                    html.Div(id="quotes", className="quotes"),
                     html.Div(
                         [
-                            field(
-                                "Market",
-                                dcc.Dropdown(
-                                    id="market",
-                                    options=[
-                                        {"label": f"{m.label}, vs {m.index.short}", "value": m.key}
-                                        for m in MARKETS.values()
-                                    ],
-                                    value=market.key,
-                                    clearable=False,
-                                    searchable=False,
-                                ),
-                            ),
-                            field(
-                                [pages.swatch(0), "Instrument A"],
-                                dcc.Dropdown(
-                                    id="first",
-                                    # A dropdown drops a value that is not in its options, so
-                                    # both must be there from the first display.
-                                    options=instrument_options(market.key, taken=second),
-                                    value=first,
-                                    clearable=False,
-                                ),
-                            ),
-                            field(
-                                [pages.swatch(1), "Instrument B"],
-                                dcc.Dropdown(
-                                    id="second",
-                                    options=instrument_options(market.key, taken=first),
-                                    value=second,
-                                    clearable=False,
-                                ),
-                            ),
                             dcc.RadioItems(
                                 id="period",
                                 options=list(PERIODS),
@@ -79,14 +95,13 @@ def layout() -> html.Div:
                             ),
                             html.Button("Refresh prices", id="refresh", className="button"),
                         ],
-                        id="controls",
-                        className="controls",
+                        id="toolbar",
+                        className="toolbar",
                     ),
-                    html.Div(id="notice"),
                     dcc.Loading(
                         html.Div(id="page", className="page"),
                         type="dot",
-                        color="#F0308C",
+                        color="#0B66C3",
                         delay_show=400,
                         overlay_style={"visibility": "visible", "opacity": 0.5},
                     ),
@@ -170,7 +185,9 @@ def register_callbacks(app: Dash) -> None:
         Output("headline", "children"),
         Output("detail", "children"),
         Output("controls", "hidden"),
+        Output("toolbar", "hidden"),
         Output("notice", "children"),
+        Output("quotes", "children"),
         Output("page", "children"),
         Output("footer", "children"),
         Input("url", "pathname"),
@@ -180,22 +197,42 @@ def register_callbacks(app: Dash) -> None:
     def show_page(path, market, first, second, period, _clicks):
         path = path if path in PAGES else "/"
         if path == "/about":
-            title = "What MarketPulse measures"
-            detail = "The method, its limits and the team behind it."
-            return navigation(path), title, detail, True, None, pages.about(), ""
+            detail = "Method, limits and team"
+            return (
+                navigation(path),
+                "About MarketPulse",
+                detail,
+                True,
+                True,
+                None,
+                [],
+                pages.about(),
+                "",
+            )
 
         if not is_valid(market, first, second):
             raise PreventUpdate  # update_instruments is about to send a valid pair.
         result = compare(market, first, second, period, refresh=ctx.triggered_id == "refresh")
-        headline, detail = result.verdict()
-        content = pages.dashboard
-        if path == "/analytics":
-            headline, content = "The risk behind the returns", pages.analytics_page
-        elif path == "/data":
-            headline, content = "The prices behind the charts", pages.data_page
-            detail = "Every number in MarketPulse comes from this table."
-        page = content(result)
-        return navigation(path), headline, detail, False, notice(result), page, footer(result)
+        title, content = {
+            "/": (
+                f"{result.first.name} and {result.second.name} vs {result.index.name}",
+                pages.dashboard,
+            ),
+            "/analytics": ("Performance and risk", pages.analytics_page),
+            "/data": ("Prices and sources", pages.data_page),
+        }[path]
+        _, detail = result.verdict()
+        return (
+            navigation(path),
+            title,
+            detail,
+            False,
+            False,
+            notice(result),
+            pages.quotes(result),
+            content(result),
+            footer(result),
+        )
 
     @app.callback(Output("simulation", "children"), Input("amount", "value"), *selected)
     def update_simulation(amount, *choice):

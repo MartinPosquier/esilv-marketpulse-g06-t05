@@ -3,8 +3,8 @@
 <p align="center">Did these two stocks do better than their market, and at what risk?</p>
 <p align="center">
   <a href="https://github.com/MartinPosquier/esilv-marketpulse-g06-t05/actions/workflows/ci.yml"><img src="https://github.com/MartinPosquier/esilv-marketpulse-g06-t05/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
-  <a href="https://github.com/MartinPosquier/esilv-marketpulse-g06-t05/releases"><img src="https://img.shields.io/github/v/release/MartinPosquier/esilv-marketpulse-g06-t05?color=F0308C" alt="Latest release"></a>
-  <img src="https://img.shields.io/badge/Python-3.12%2B-1FA2F0" alt="Python 3.12 or newer">
+  <a href="https://github.com/MartinPosquier/esilv-marketpulse-g06-t05/releases"><img src="https://img.shields.io/github/v/release/MartinPosquier/esilv-marketpulse-g06-t05?color=0C1C2E" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/Python-3.12%2B-0B66C3" alt="Python 3.12 or newer">
 </p>
 
 ![MarketPulse dashboard](docs/images/dashboard.png)
@@ -53,8 +53,8 @@ does not answer, MarketPulse switches to them by itself and says so on screen.
 
 ## Use
 
-- **Dashboard**: base 100 chart, daily pulse, performance, volatility, Sharpe ratio, and what an
-  amount invested on the first day would be worth.
+- **Dashboard**: last close and daily change, base 100 chart with the daily gap to the index, key
+  data, and what an amount invested on the first day would be worth.
 - **Analytics**: risk against return, drawdown, beta, correlation, rolling volatility, monthly
   returns.
 - **Data**: where the prices come from, every closing price, CSV download.
@@ -122,8 +122,8 @@ request that closes the issue, and merge once the checks are green.
 ## Credits
 
 Prices come from Yahoo Finance through [yfinance](https://github.com/ranaroussi/yfinance), for
-educational use. Fonts: Figtree and Bricolage Grotesque, under the SIL Open Font License. The labs
-that led to this version are in the
+educational use. Font: IBM Plex Sans, under the SIL Open Font License. The labs that led to
+this version are in the
 [first team repository](https://github.com/Vinsmoke88/esilv-marketpulse-g06-t05).
 
 This is a school project, not investment advice.

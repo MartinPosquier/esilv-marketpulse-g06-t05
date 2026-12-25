@@ -4,14 +4,14 @@ import math
 
 import pandas as pd
 import plotly.graph_objects as go
-from plotly.subplots import make_subplots
 
 from marketpulse import analytics
 from marketpulse.comparison import Comparison
 from marketpulse.config import BASE
 from marketpulse.dashboard import theme
 
-LABEL_MARGIN = 104
+# Room for the price axis and the value tags on its right side.
+AXIS_MARGIN = 98
 MIN_ROLLING_POINTS = 5
 
 # Short horizontal dates: months over long periods, days over short ones.
@@ -37,40 +37,59 @@ def spread(values: list[float], gap: float) -> list[float]:
     return result
 
 
-def _style(figure: go.Figure, height: int, *, right: int = LABEL_MARGIN) -> go.Figure:
+def _style(figure: go.Figure, height: int) -> go.Figure:
+    """Exchange look: flat, thin grid, prices on the right, crosshair on hover."""
     figure.update_layout(
         height=height,
-        margin={"l": 44, "r": right, "t": 12, "b": 32},
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(0,0,0,0)",
-        font={"family": theme.BODY_FONT, "size": 13, "color": theme.MUTED},
+        margin={"l": 1, "r": AXIS_MARGIN, "t": 8, "b": 28},
+        paper_bgcolor=theme.PAGE,
+        plot_bgcolor=theme.PAGE,
+        font={"family": theme.FONT, "size": 12, "color": theme.MUTED},
         hoverlabel={
-            "bgcolor": theme.RAISED,
-            "bordercolor": theme.LINE,
-            "font": {"family": theme.BODY_FONT, "size": 14, "color": theme.TEXT},
+            "bgcolor": theme.PAGE,
+            "bordercolor": theme.STRONG,
+            "font": {"family": theme.FONT, "size": 13, "color": theme.INK},
         },
         hovermode="x unified",
         showlegend=False,
         dragmode=False,
     )
     figure.update_xaxes(
-        showgrid=False, zeroline=False, fixedrange=True, hoverformat="%a %d %b %Y", nticks=6
+        gridcolor=theme.GRID,
+        linecolor=theme.STRONG,
+        zeroline=False,
+        fixedrange=True,
+        hoverformat="%a %d %b %Y",
+        nticks=8,
+        showspikes=True,
+        spikemode="across",
+        spikesnap="cursor",
+        spikethickness=1,
+        spikedash="solid",
+        spikecolor=theme.STRONG,
     )
-    figure.update_yaxes(gridcolor=theme.LINE, zeroline=False, fixedrange=True, nticks=6)
-    return figure
+    return figure.update_yaxes(
+        side="right",
+        gridcolor=theme.GRID,
+        linecolor=theme.STRONG,
+        zeroline=False,
+        fixedrange=True,
+        nticks=8,
+    )
 
 
-def _lines(
-    result: Comparison, table: pd.DataFrame, pattern: str, height: int, scale: float = 1
-) -> go.Figure:
-    """Three lines, each one named at its right end instead of in a separate legend."""
-    figure = go.Figure()
-    values = table * scale
+def _add_lines(
+    figure: go.Figure, result: Comparison, values: pd.DataFrame, plot_height: int, suffix: str = ""
+) -> tuple[float, float]:
+    """Draw the three lines and tag each last value on the price axis.
+
+    The tags name the lines, so there is no separate legend. Returns the vertical range.
+    """
     low, high = values.min().min(), values.max().max()
     padding = (high - low) * 0.06 or 1
     low, high = low - padding, high + padding
     ends = [float(values[item.symbol].iloc[-1]) for item in result.series]
-    labels = spread(ends, gap=(high - low) * 20 / (height - 44))
+    tags = spread(ends, gap=(high - low) * 23 / plot_height)
 
     # The index is drawn first so that the two instruments stay on top.
     for item, color in reversed(list(zip(result.series, theme.SERIES, strict=True))):
@@ -79,37 +98,33 @@ def _lines(
             y=values[item.symbol],
             name=item.short,
             mode="lines",
-            line={"color": color, "width": 2 if item == result.index else 2.5},
-            hovertemplate=f"%{{y:{pattern}}}",
+            line={"color": color, "width": 1.5 if item == result.index else 2},
+            hovertemplate=f"%{{y:.1f}}{suffix}",
         )
-    for item, color, end, label in zip(result.series, theme.SERIES, ends, labels, strict=True):
-        figure.add_scatter(
-            x=[values.index[-1]],
-            y=[end],
-            mode="markers",
-            marker={"color": color, "size": 9},
-            hoverinfo="skip",
-            cliponaxis=False,
-        )
+    for item, color, end, tag in zip(result.series, theme.SERIES, ends, tags, strict=True):
         figure.add_annotation(
             x=1,
             xref="paper",
-            y=label,
-            text=item.short,
+            y=tag,
+            text=f"{item.short} {end:.1f}{suffix}".replace("-", "\u2212"),
             showarrow=False,
             xanchor="left",
-            xshift=12,
-            font={"color": theme.TEXT, "size": 14},
+            bgcolor=color,
+            borderpad=3,
+            xshift=3,
+            font={"color": theme.PAGE, "size": 12, "weight": 500},
         )
+    return low, high
+
+
+def _line_chart(result: Comparison, table: pd.DataFrame) -> go.Figure:
+    """Three percentages over time."""
+    figure = go.Figure()
+    height = 300
+    limits = _add_lines(figure, result, table * 100, height - 36, suffix="%")
     _style(figure, height)
-    figure.update_xaxes(range=[values.index[0], values.index[-1]], **DATE_TICKS)
-    return figure.update_yaxes(range=[low, high])
-
-
-def performance_chart(result: Comparison) -> go.Figure:
-    """Base 100 lines of the two instruments and the index."""
-    figure = _lines(result, analytics.rebase(result.prices), ".1f", 360)
-    return figure.add_hline(y=BASE, line={"color": theme.MUTED, "width": 1, "dash": "dot"})
+    figure.update_xaxes(range=[table.index[0], table.index[-1]], **DATE_TICKS)
+    return figure.update_yaxes(range=limits, ticksuffix="%")
 
 
 def pulse_data(result: Comparison) -> tuple[pd.DataFrame, int]:
@@ -122,45 +137,73 @@ def pulse_data(result: Comparison) -> tuple[pd.DataFrame, int]:
     return excess, max(math.ceil(excess.abs().stack().quantile(0.98)), 1)
 
 
-def pulse_chart(result: Comparison) -> go.Figure:
-    """Daily return of each instrument minus the index: one bar per day."""
-    excess, limit = pulse_data(result)
-    figure = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.08)
-    pairs = zip((result.first, result.second), theme.SERIES, strict=False)
-    for row, (item, color) in enumerate(pairs, start=1):
-        values = excess[item.symbol]
+def performance_chart(result: Comparison) -> go.Figure:
+    """Base 100 lines, with one pane per instrument for its daily gap with the index.
+
+    The three parts share one time axis, so the crosshair reads the same day everywhere.
+    """
+    figure = go.Figure()
+    height, main_share = 560, 0.7
+    limits = _add_lines(
+        figure, result, analytics.rebase(result.prices), int((height - 36) * main_share)
+    )
+    gaps, limit = pulse_data(result)
+    for axis, item in (("y2", result.first), ("y3", result.second)):
+        values = gaps[item.symbol]
         figure.add_bar(
             x=values.index,
-            y=values,
-            name=item.short,
-            marker={"color": color, "opacity": [1 if v >= 0 else 0.55 for v in values]},
+            y=values.clip(-limit, limit),
+            customdata=values,
+            yaxis=axis,
+            name=f"{item.short} less {result.index.short}",
+            marker={"color": [theme.UP if v >= 0 else theme.DOWN for v in values]},
             marker_line_width=0,
-            hovertemplate="%{y:+.1f} points against the index",
-            row=row,
-            col=1,
+            hovertemplate="%{customdata:+.1f} points",
         )
         figure.add_annotation(
-            x=1,
+            text=f"{item.short} less {result.index.short}, daily, in points (cut at {limit})",
+            x=0,
             xref="paper",
-            y=0,
-            yref=f"y{row if row > 1 else ''}",
-            text=item.short,
-            showarrow=False,
             xanchor="left",
-            xshift=12,
-            font={"color": theme.TEXT, "size": 14},
+            xshift=4,
+            y=1,
+            yref=f"{axis} domain",
+            yanchor="top",
+            showarrow=False,
+            font={"color": theme.MUTED, "size": 12},
         )
-    _style(figure, 190)
-    figure.update_layout(bargap=0.25)
-    figure.update_xaxes(range=[result.prices.index[0], result.prices.index[-1]], **DATE_TICKS)
-    figure.update_yaxes(range=[-limit, limit], showgrid=False, showticklabels=False, zeroline=True)
-    return figure.update_yaxes(zerolinecolor=theme.LINE)
+        # The line that separates this pane from the one above.
+        figure.add_shape(
+            type="line",
+            x0=0,
+            x1=1,
+            xref="paper",
+            y0=1,
+            y1=1,
+            yref=f"{axis} domain",
+            line={"color": theme.STRONG, "width": 1},
+        )
+    figure.add_hline(y=BASE, line={"color": theme.STRONG, "width": 1})
+    pane = {"range": [-limit, limit * 1.9], "tickvals": [-limit, 0, limit], "showgrid": False}
+    figure.update_layout(
+        yaxis={"domain": [1 - main_share, 1], "range": limits},
+        yaxis2={"domain": [0.15, 0.3], **pane},
+        yaxis3={"domain": [0, 0.15], **pane},
+        hoversubplots="axis",
+        bargap=0.3,
+    )
+    _style(figure, height)
+    figure.update_xaxes(
+        anchor="y3", range=[result.prices.index[0], result.prices.index[-1]], **DATE_TICKS
+    )
+    for axis in (figure.layout.yaxis2, figure.layout.yaxis3):
+        axis.update(zeroline=True, zerolinecolor=theme.STRONG, ticksuffix="")
+    return figure
 
 
 def drawdown_chart(result: Comparison) -> go.Figure:
     """Distance from the previous peak."""
-    figure = _lines(result, analytics.drawdown(result.prices), ".1f", 300, scale=100)
-    return figure.update_yaxes(ticksuffix="%")
+    return _line_chart(result, analytics.drawdown(result.prices))
 
 
 def volatility_chart(result: Comparison) -> go.Figure | None:
@@ -168,7 +211,7 @@ def volatility_chart(result: Comparison) -> go.Figure | None:
     table = analytics.rolling_volatility(analytics.daily_returns(result.prices))
     if len(table) < MIN_ROLLING_POINTS:
         return None
-    return _lines(result, table, ".1f", 300, scale=100).update_yaxes(ticksuffix="%")
+    return _line_chart(result, table)
 
 
 def risk_return_chart(result: Comparison) -> go.Figure:
@@ -183,22 +226,21 @@ def risk_return_chart(result: Comparison) -> go.Figure:
             mode="markers+text",
             text=[item.short],
             textposition="top center",
-            textfont={"color": theme.TEXT, "size": 14},
-            marker={"color": color, "size": 16},
+            textfont={"color": theme.INK, "size": 13},
+            marker={"color": color, "size": 12},
             cliponaxis=False,
             hovertemplate="Volatility %{x:.1f}%<br>Performance %{y:+.1f}%",
         )
-    _style(figure, 400, right=24)
+    _style(figure, 380)
     points = result.metrics.values()
     highest = max(m.performance for m in points) * 100
     lowest = min(m.performance for m in points) * 100
     margin = max((highest - lowest) * 0.25, 2)
-    figure.update_layout(hovermode="closest", margin_b=48, margin_l=56)
+    figure.update_layout(hovermode="closest", margin_b=48, margin_r=64)
     figure.update_xaxes(
         title="Annual volatility",
         ticksuffix="%",
-        showgrid=True,
-        gridcolor=theme.LINE,
+        showspikes=False,
         range=[0, max(m.volatility for m in points) * 115],
         hoverformat=".1f",
     )

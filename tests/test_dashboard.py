@@ -48,7 +48,7 @@ def call(client, output, inputs, state=(), changed=None):
 
 PAGE = (
     "..nav.children...headline.children...detail.children...controls.hidden"
-    "...notice.children...page.children...footer.children.."
+    "...toolbar.hidden...notice.children...quotes.children...page.children...footer.children.."
 )
 INSTRUMENTS = "..first.options...second.options...first.value...second.value.."
 
@@ -67,11 +67,11 @@ def page_inputs(path, market="us", first="MSFT", second="NVDA", period="1Y"):
 @pytest.mark.parametrize(
     ("path", "text"),
     [
-        ("/", "Daily pulse"),
+        ("/", "Investment simulator"),
         ("/analytics", "Rolling volatility"),
         ("/data", "Closing prices"),
         ("/about", "How each number is computed"),
-        ("/unknown", "Daily pulse"),
+        ("/unknown", "Investment simulator"),
     ],
 )
 def test_every_page_is_served(client, path, text):
@@ -132,7 +132,7 @@ def test_csv_download(client):
 @pytest.mark.parametrize("period", PERIODS)
 def test_every_chart_is_valid(offline, market, period):
     result = compare(market.key, *market.default_pair, period)
-    for name in ("performance", "pulse", "drawdown", "risk_return"):
+    for name in ("performance", "drawdown", "risk_return"):
         figure = getattr(figures, f"{name}_chart")(result)
         assert len(json.loads(pio.to_json(figure))["data"]) >= 2
     if period == "1M":
@@ -140,10 +140,18 @@ def test_every_chart_is_valid(offline, market, period):
     assert pages.analytics_page(result)
 
 
-def test_labels_are_moved_apart_and_keep_their_order():
+def test_price_tags_are_moved_apart_and_keep_their_order():
     placed = figures.spread([10, 10.5, 30], gap=5)
     assert placed == sorted(placed)
     assert min(b - a for a, b in itertools.pairwise(placed)) >= 5 - 1e-9
+
+
+def test_quotes_show_the_last_close_and_its_change(offline):
+    result = compare("us", "MSFT", "NVDA", "1Y")
+    text = str(pages.quotes(result)[0])
+    last, previous = result.prices["MSFT"].iloc[-1], result.prices["MSFT"].iloc[-2]
+    assert f"{last:,.2f}" in text
+    assert f"{abs(last - previous):,.2f}" in text
 
 
 @pytest.mark.parametrize(
@@ -151,3 +159,12 @@ def test_labels_are_moved_apart_and_keep_their_order():
 )
 def test_percent(value, expected):
     assert pages.percent(value, signed=True) == expected
+
+
+def test_daily_gaps_are_cut_but_the_hover_keeps_the_real_value(offline):
+    result = compare("us", "MSFT", "NVDA", "1Y")
+    gaps, limit = figures.pulse_data(result)
+    bars = [trace for trace in figures.performance_chart(result).data if trace.type == "bar"]
+    assert len(bars) == 2
+    assert max(abs(value) for bar in bars for value in bar.y) == limit
+    assert max(abs(value) for bar in bars for value in bar.customdata) == gaps.abs().max().max()
