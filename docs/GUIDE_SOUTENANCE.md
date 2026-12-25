@@ -40,6 +40,8 @@ calcule les indicateurs et les affiche dans un dashboard Dash ou dans le termina
 | Ratio de Sharpe | (rendement moyen × 252 − 3 %) ÷ volatilité | Rendement gagné par unité de risque |
 | Drawdown | prix ÷ plus haut atteint − 1 | Perte depuis le dernier sommet |
 | RSI (14 jours) | gain moyen ÷ (gain moyen + perte moyenne) × 100 | Au-dessus de 70 : suracheté. Sous 30 : survendu |
+| VaR 95 % (1 jour) | inf{x : P(perte ≤ x) ≥ 95 %}, sur un an | Perte atteinte environ 1 jour sur 20 |
+| ES 95 % (1 jour) | moyenne des pertes supérieures ou égales à la VaR | Gravité moyenne de ces jours-là |
 | Bêta | covariance avec l'indice ÷ variance de l'indice | 1,2 : amplifie le marché de 20 % environ |
 
 ## Questions probables
@@ -57,6 +59,18 @@ Le rendement moyen est inférieur au taux sans risque : le risque pris n'a pas �
 
 **Le Sharpe peut-il être légèrement différent de performance ÷ volatilité ?**
 Oui. Il utilise la moyenne des rendements quotidiens, pas la performance totale composée.
+
+**Pourquoi afficher l'ES en plus de la VaR ?**
+La VaR est un seuil : elle ne dit rien des pertes au-delà. L'ES mesure cette gravité, et c'est une
+mesure cohérente, alors que la VaR n'est pas sous-additive en général.
+
+**Pourquoi 95 % et pas 99 % ?**
+Une VaR empirique demande beaucoup plus de 1 ÷ (1 − α) observations. Avec environ 250 rendements,
+il reste 13 jours dans la queue à 95 %, mais seulement 3 à 99 %.
+
+**Pourquoi une VaR historique et pas gaussienne ?**
+L'histogramme montre des queues plus épaisses que la loi normale. Limite à citer : la VaR
+historique donne le même poids à chaque jour et suppose que le passé récent se répète.
 
 **Pourquoi ne pas inclure les dividendes ?**
 Le NASDAQ Composite et le CAC 40 sont des indices de prix, sans dividendes. Les ajouter

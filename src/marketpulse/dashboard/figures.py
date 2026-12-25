@@ -1,13 +1,15 @@
 """Plotly figures. Each function turns a comparison into one chart."""
 
+import itertools
 import math
 
+import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 
 from marketpulse import analytics
 from marketpulse.comparison import Comparison
-from marketpulse.config import BASE
+from marketpulse.config import BASE, Instrument
 from marketpulse.dashboard import theme
 
 # Room for the price axis and the value tags on its right side.
@@ -296,3 +298,94 @@ def risk_return_chart(result: Comparison) -> go.Figure:
     return figure.update_yaxes(
         title="Performance", ticksuffix="%", range=[lowest - margin, highest + margin]
     )
+
+
+def distribution_bins(result: Comparison) -> np.ndarray:
+    """Bin edges in %, the same for both instruments so that the shapes can be compared.
+
+    The scale depends on the ES: one exceptional day would squeeze all the others.
+    """
+    worst = max(result.metrics[i.symbol].expected_shortfall for i in result.series[:2]) * 100
+    limit = max(math.ceil(worst * 1.6), 2)
+    width = 0.5 if limit <= 8 else 1
+    return np.arange(-limit, limit + width, width)
+
+
+def _normal_days(values: pd.Series, x: np.ndarray, width: float) -> np.ndarray:
+    """Days expected in a bin of this width if the returns followed a normal law."""
+    mean, deviation = values.mean(), values.std()
+    density = np.exp(-(((x - mean) / deviation) ** 2) / 2) / (deviation * math.sqrt(2 * math.pi))
+    return len(values) * width * density
+
+
+def distribution_chart(result: Comparison, item: Instrument) -> go.Figure:
+    """Histogram of the daily returns over one year, with VaR, ES and the normal law."""
+    returns = result.year_returns() * 100
+    edges = distribution_bins(result)
+    limit, width = edges[-1], edges[1] - edges[0]
+    curve = np.linspace(-limit, limit, 201)
+
+    def count(values: pd.Series) -> np.ndarray:
+        """Days per bin. Days outside the scale go to the first or the last bin."""
+        return np.histogram(values.clip(-limit, limit), edges)[0]
+
+    names = [f"{a:g}% to {b:g}%" for a, b in itertools.pairwise(edges)]
+    names[0], names[-1] = f"below {edges[1]:g}%", f"above {edges[-2]:g}%"
+    names = [name.replace("-", "\u2212") for name in names]
+
+    values, metrics = returns[item.symbol], result.metrics[item.symbol]
+    risk, shortfall = metrics.value_at_risk * 100, metrics.expected_shortfall * 100
+    tail = -values >= risk
+    figure = go.Figure()
+    color = theme.SERIES[result.series.index(item)]
+    for days, name, fill, opacity in (
+        (values[tail], "tail", theme.DOWN, 1),
+        (values[~tail], "other days", color, 0.5),
+    ):
+        figure.add_bar(
+            x=(edges[:-1] + edges[1:]) / 2,
+            y=count(days),
+            width=width * 0.9,
+            name=name,
+            customdata=names,
+            marker={"color": fill, "opacity": opacity, "line": {"width": 0}},
+            hovertemplate="Return %{customdata}<br>%{y} days<extra></extra>",
+        )
+    figure.add_scatter(
+        x=curve,
+        y=_normal_days(values, curve, width),
+        name="normal law",
+        mode="lines",
+        line={"color": theme.INK, "width": 1.5, "dash": "dash"},
+        hoverinfo="skip",
+    )
+    # Both labels are on the left of their line, at different heights: they never overlap.
+    for label, value, top in (("VaR", risk, 0.98), ("ES", shortfall, 0.84)):
+        figure.add_shape(
+            type="line",
+            x0=-value,
+            x1=-value,
+            y0=0,
+            y1=top,
+            yref="paper",
+            line={"color": theme.DOWN, "width": 1.5},
+        )
+        figure.add_annotation(
+            x=-value,
+            y=top,
+            yref="paper",
+            yanchor="top",
+            xanchor="right",
+            text=f"{label} {value:.1f}%",
+            showarrow=False,
+            font={"color": theme.DOWN, "size": 13, "weight": 600},
+        )
+
+    _style(figure, 300)
+    highest = max(
+        max(count(returns[i.symbol]).max(), _normal_days(returns[i.symbol], curve, width).max())
+        for i in result.series[:2]
+    )
+    figure.update_layout(barmode="stack", hovermode="closest", margin_r=52)
+    figure.update_xaxes(range=[-limit, limit], ticksuffix="%", showspikes=False)
+    return figure.update_yaxes(range=[0, highest * 1.08], nticks=6, title="Days")

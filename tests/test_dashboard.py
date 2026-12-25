@@ -175,3 +175,14 @@ def test_performance_chart_shows_the_rsi_of_both_instruments(offline):
     traces = {trace.name: trace for trace in figures.performance_chart(result).data}
     for item in (result.first, result.second):
         assert list(traces[f"{item.short} RSI"].y) == result.rsi()[item.symbol].tolist()
+
+
+@pytest.mark.parametrize("market", MARKETS.values(), ids=lambda m: m.key)
+def test_distribution_counts_every_day_once(offline, market):
+    result = compare(market.key, *market.default_pair, "1M")
+    returns = result.year_returns()
+    for item in (result.first, result.second):
+        tail, others, _ = figures.distribution_chart(result, item).data
+        losses, risk = -returns[item.symbol], result.metrics[item.symbol].value_at_risk
+        assert sum(tail.y) == (losses >= risk).sum()
+        assert sum(tail.y) + sum(others.y) == len(returns)

@@ -96,3 +96,10 @@ def test_rsi_does_not_depend_on_the_period(offline):
     assert month.notna().all().all()
     assert month.stack().between(0, 100).all()
     pd.testing.assert_frame_equal(month, year.loc[month.index])
+
+
+def test_var_and_es_always_use_one_year(offline):
+    month, year = (compare("us", "MSFT", "NVDA", p).metrics["NVDA"] for p in ("1M", "1Y"))
+    assert month.value_at_risk == year.value_at_risk
+    assert month.expected_shortfall == year.expected_shortfall
+    assert month.volatility != year.volatility

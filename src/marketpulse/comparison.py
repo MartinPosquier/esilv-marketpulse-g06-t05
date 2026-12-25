@@ -34,6 +34,10 @@ class Comparison:
         """Instrument A, instrument B, then the index."""
         return self.first, self.second, self.index
 
+    def year_returns(self) -> pd.DataFrame:
+        """Daily returns over one year, whatever the period: VaR and ES need many days."""
+        return _year_returns(self.history.prices, [item.symbol for item in self.series])
+
     def rsi(self) -> pd.DataFrame:
         """RSI of the two instruments on the days of the period.
 
@@ -63,6 +67,10 @@ class Comparison:
             f"and {b} is {_distance(gap_b)}."
         )
         return headline, detail
+
+
+def _year_returns(prices: pd.DataFrame, symbols: list[str]) -> pd.DataFrame:
+    return analytics.daily_returns(analytics.select_window(prices, symbols, PERIODS["1Y"]))
 
 
 def _sign(value: float) -> int:
@@ -98,5 +106,7 @@ def compare(
         period=period,
         history=history,
         prices=prices,
-        metrics=analytics.summarise(prices, market.index.symbol),
+        metrics=analytics.summarise(
+            prices, market.index.symbol, tail_returns=_year_returns(history.prices, symbols)
+        ),
     )

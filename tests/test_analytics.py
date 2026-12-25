@@ -128,3 +128,17 @@ def test_rsi_limits():
     assert analytics.rsi(rising[::-1]).iloc[-1] == 0
     assert analytics.rsi(rising * 0 + 5).iloc[-1] == 50
     assert analytics.rsi(rising[:14]).empty
+
+
+def test_var_and_es_by_hand():
+    # Losses of 1% to 20%. At 95%, the VaR is the 19th loss, the ES averages the last two.
+    returns = pd.DataFrame({"A": -np.arange(1, 21) / 100})
+    assert analytics.value_at_risk(returns)["A"] == pytest.approx(0.19)
+    assert analytics.expected_shortfall(returns)["A"] == pytest.approx(0.195)
+
+
+def test_var_is_exceeded_at_most_5_percent_of_the_time():
+    returns = pd.DataFrame(np.random.default_rng(1).normal(0, 0.02, (251, 2)), columns=["A", "B"])
+    risk = analytics.value_at_risk(returns)
+    assert ((-returns > risk).mean() <= 0.05).all()
+    assert (analytics.expected_shortfall(returns) >= risk).all()
