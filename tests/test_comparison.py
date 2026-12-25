@@ -86,3 +86,13 @@ def test_report_prints_the_same_numbers(offline, capsys, tmp_path):
 def test_report_explains_an_unknown_symbol(offline, capsys):
     assert cli.main(["report", "--pair", "MSFT", "NOPE"]) == 1
     assert "NOPE is not listed" in capsys.readouterr().err
+
+
+def test_rsi_does_not_depend_on_the_period(offline):
+    month, year = (
+        compare("us", "MSFT", "NVDA", "1M").rsi(),
+        compare("us", "MSFT", "NVDA", "1Y").rsi(),
+    )
+    assert month.notna().all().all()
+    assert month.stack().between(0, 100).all()
+    pd.testing.assert_frame_equal(month, year.loc[month.index])

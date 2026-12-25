@@ -106,6 +106,26 @@ def rolling_volatility(returns: pd.DataFrame, window: int = 21) -> pd.DataFrame:
     return (returns.rolling(window).std() * np.sqrt(TRADING_DAYS)).dropna()
 
 
+def rsi(closes: pd.Series, window: int = 14) -> pd.Series:
+    """Relative strength index of Wilder: share of recent moves that were gains, from 0 to 100.
+
+    The first value needs ``window`` changes and uses their plain average. Each later day then
+    counts for 1/window of the average. A price that never moved is neutral: 50.
+    """
+    if len(closes) <= window:
+        return pd.Series(dtype=float, index=closes.index[:0])
+    change = closes.diff()
+
+    def smooth(moves: pd.Series) -> pd.Series:
+        kept = moves.iloc[window:].copy()
+        kept.iloc[0] = moves.iloc[1 : window + 1].mean()
+        return kept.ewm(alpha=1 / window, adjust=False).mean()
+
+    gains, losses = smooth(change.clip(lower=0)), smooth(-change.clip(upper=0))
+    total = gains + losses
+    return (100 * gains / total.where(total > 0)).fillna(50)
+
+
 def beta(returns: pd.DataFrame, index_symbol: str) -> pd.Series:
     """Sensitivity to the index: 1.2 means moves about 20% larger than the index."""
     return returns.cov()[index_symbol] / returns[index_symbol].var()

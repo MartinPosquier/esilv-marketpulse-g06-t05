@@ -34,6 +34,15 @@ class Comparison:
         """Instrument A, instrument B, then the index."""
         return self.first, self.second, self.index
 
+    def rsi(self) -> pd.DataFrame:
+        """RSI of the two instruments on the days of the period.
+
+        It is computed on every price loaded, so a short period has values from its first day.
+        """
+        closes = self.history.prices
+        table = {i.symbol: analytics.rsi(closes[i.symbol].dropna()) for i in self.series[:2]}
+        return pd.DataFrame(table).reindex(self.prices.index)
+
     def gap(self, symbol: str) -> float:
         """Performance minus the performance of the index, in percentage points."""
         points = self.metrics[symbol].performance - self.metrics[self.index.symbol].performance

@@ -113,3 +113,18 @@ def test_quote(prices):
 
 def test_quote_of_a_flat_series_sits_in_the_middle():
     assert analytics.quote(pd.Series([5.0, 5.0])).position == 0.5
+
+
+def test_rsi_by_hand():
+    # Changes: +2, -1, then +3. Averages over 2 days: 1 and 0.5, then 2 and 0.25.
+    result = analytics.rsi(pd.Series([10.0, 12.0, 11.0, 14.0]), window=2)
+    assert result.tolist() == pytest.approx([100 / 1.5, 200 / 2.25])
+    assert result.index.tolist() == [2, 3]
+
+
+def test_rsi_limits():
+    rising = pd.Series(np.arange(1.0, 31.0))
+    assert analytics.rsi(rising).iloc[-1] == 100
+    assert analytics.rsi(rising[::-1]).iloc[-1] == 0
+    assert analytics.rsi(rising * 0 + 5).iloc[-1] == 50
+    assert analytics.rsi(rising[:14]).empty
