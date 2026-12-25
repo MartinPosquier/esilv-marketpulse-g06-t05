@@ -47,6 +47,8 @@ def format_report(result: Comparison) -> str:
         ("Max drawdown", "max_drawdown", "{:.1%}"),
         ("Beta", "beta", "{:.2f}"),
         ("Correlation", "correlation", "{:.2f}"),
+        ("VaR 95%, 1 day", "value_at_risk", "{:.1%}"),
+        ("ES 95%, 1 day", "expected_shortfall", "{:.1%}"),
     ]
     lines = [headline, detail, "", " " * 20 + "".join(f"{name:>12}" for name in names)]
     for label, field, pattern in rows:
@@ -55,7 +57,8 @@ def format_report(result: Comparison) -> str:
         ]
         lines.append(f"{label:<20}" + "".join(f"{value:>12}" for value in values))
     start, end = result.prices.index[0], result.prices.index[-1]
-    lines += ["", f"{result.history.source}, {start:%d %b %Y} to {end:%d %b %Y}"]
+    lines += ["", "VaR and ES are losses, measured over one year for every period."]
+    lines += [f"{result.history.source}, {start:%d %b %Y} to {end:%d %b %Y}"]
     return "\n".join(lines)
 
 

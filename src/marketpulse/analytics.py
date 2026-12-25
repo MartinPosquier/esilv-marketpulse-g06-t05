@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from marketpulse.config import BASE, RISK_FREE_RATE, TRADING_DAYS
+from marketpulse.config import BASE, CONFIDENCE, RISK_FREE_RATE, TRADING_DAYS
 
 
 @dataclass(frozen=True)
@@ -22,6 +22,8 @@ class Metrics:
     best_day: float
     worst_day: float
     days_ahead: float
+    value_at_risk: float
+    expected_shortfall: float
 
 
 @dataclass(frozen=True)
@@ -126,6 +128,21 @@ def rsi(closes: pd.Series, window: int = 14) -> pd.Series:
     return (100 * gains / total.where(total > 0)).fillna(50)
 
 
+def value_at_risk(returns: pd.DataFrame, confidence: float = CONFIDENCE) -> pd.Series:
+    """Historical one-day VaR: the smallest observed loss x with P(loss <= x) >= confidence.
+
+    A loss is minus a return, so 0.03 means a loss of 3%.
+    """
+    losses = np.quantile(-returns, confidence, axis=0, method="inverted_cdf")
+    return pd.Series(losses, index=returns.columns)
+
+
+def expected_shortfall(returns: pd.DataFrame, confidence: float = CONFIDENCE) -> pd.Series:
+    """Average loss on the days when the loss reaches the VaR."""
+    losses = -returns
+    return losses[losses >= value_at_risk(returns, confidence)].mean()
+
+
 def beta(returns: pd.DataFrame, index_symbol: str) -> pd.Series:
     """Sensitivity to the index: 1.2 means moves about 20% larger than the index."""
     return returns.cov()[index_symbol] / returns[index_symbol].var()
@@ -152,10 +169,17 @@ def simulate_investment(prices: pd.DataFrame, amount: float) -> pd.Series:
 
 
 def summarise(
-    prices: pd.DataFrame, index_symbol: str, risk_free: float = RISK_FREE_RATE
+    prices: pd.DataFrame,
+    index_symbol: str,
+    risk_free: float = RISK_FREE_RATE,
+    tail_returns: pd.DataFrame | None = None,
 ) -> dict[str, Metrics]:
-    """Compute every indicator for every column of ``prices``."""
+    """Compute every indicator for every column of ``prices``.
+
+    VaR and ES need many days: ``tail_returns`` lets them use a longer history.
+    """
     returns = daily_returns(prices)
+    tail_returns = returns if tail_returns is None else tail_returns
     table = pd.DataFrame(
         {
             "performance": performance(prices),
@@ -167,6 +191,8 @@ def summarise(
             "best_day": returns.max(),
             "worst_day": returns.min(),
             "days_ahead": returns.gt(returns[index_symbol], axis=0).mean(),
+            "value_at_risk": value_at_risk(tail_returns),
+            "expected_shortfall": expected_shortfall(tail_returns),
         }
     )
     return {

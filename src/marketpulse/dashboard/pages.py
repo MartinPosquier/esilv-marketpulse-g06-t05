@@ -95,6 +95,8 @@ INDICATORS = (
     ("Best day", "best_day", "+.1%"),
     ("Worst day", "worst_day", "+.1%"),
     ("Days ahead of the index", "days_ahead", ".0%"),
+    ("VaR 95%, one day", "value_at_risk", ".1%"),
+    ("ES 95%, one day", "expected_shortfall", ".1%"),
 )
 KEY_DATA = INDICATORS[:5]
 
@@ -195,12 +197,13 @@ def analytics_page(result: Comparison) -> list:
                 ),
                 section(
                     "All indicators",
-                    f"Compared with the {result.index.name}",
+                    f"Compared with the {result.index.name}. VaR and ES use one year",
                     indicator_table(result),
                 ),
             ],
             className="grid-2",
         ),
+        distributions(result),
         section(
             "Drawdown",
             "Distance below the highest close so far",
@@ -222,6 +225,37 @@ def analytics_page(result: Comparison) -> list:
             monthly_table(result),
         ),
     ]
+
+
+def distributions(result: Comparison) -> html.Section:
+    """How often each daily return happened, with VaR and ES."""
+    days = len(result.year_returns())
+    charts = []
+    for i, item in enumerate((result.first, result.second)):
+        metrics = result.metrics[item.symbol]
+        numbers = f"VaR {metrics.value_at_risk:.1%}, ES {metrics.expected_shortfall:.1%}"
+        charts.append(
+            html.Div(
+                [
+                    html.H3([swatch(i), item.name]),
+                    chart(
+                        figures.distribution_chart(result, item),
+                        f"Distribution of the daily returns of {item.name}. {numbers}.",
+                    ),
+                ]
+            )
+        )
+    return section(
+        "Distribution of daily returns",
+        f"{days} days, one year for every period",
+        html.Div(charts, className="grid-2"),
+        html.P(
+            "VaR 95%: loss reached on about 1 day in 20. ES 95%: average loss on those days, in "
+            "red. Dashed curve: normal law with the same mean and standard deviation. The first "
+            "and last bars also hold the days beyond the scale.",
+            className="hint",
+        ),
+    )
 
 
 def _header(result: Comparison, first: str) -> html.Thead:
@@ -380,6 +414,11 @@ def about() -> list:
         ),
         ("Drawdown", "price ÷ highest price so far − 1"),
         ("RSI", "average gain ÷ (average gain + average loss) × 100, smoothed over 14 days"),
+        (
+            "VaR 95%",
+            "smallest loss not exceeded on at least 95% of the days, over one year",
+        ),
+        ("ES 95%", "average loss on the days when the loss reaches the VaR"),
         ("Beta", "covariance with the index ÷ variance of the index"),
     ]
     return [
@@ -408,6 +447,7 @@ def about() -> list:
                     "What these numbers do not say",
                     html.Ul(
                         [
+                            html.Li("VaR is a threshold, not the largest possible loss."),
                             html.Li("Past performance says nothing certain about the future."),
                             html.Li("Dividends, fees and taxes are left out."),
                             html.Li("Over one month, volatility and Sharpe ratio are fragile."),

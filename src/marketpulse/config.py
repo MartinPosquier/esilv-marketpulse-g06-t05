@@ -5,6 +5,8 @@ from dataclasses import dataclass
 TRADING_DAYS = 252
 RISK_FREE_RATE = 0.03
 BASE = 100.0
+# Confidence of VaR and ES. At 99%, one year would leave only three days in the tail.
+CONFIDENCE = 0.95
 
 # Label -> number of calendar months kept in the comparison window.
 PERIODS: dict[str, int] = {"1M": 1, "3M": 3, "6M": 6, "1Y": 12}

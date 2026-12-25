@@ -55,8 +55,8 @@ does not answer, MarketPulse switches to them by itself and says so on screen.
 
 - **Dashboard**: last close and daily change, base 100 chart with the RSI and the daily gap to the
   index, key data, and what an amount invested on the first day would be worth.
-- **Analytics**: risk against return, drawdown, beta, correlation, rolling volatility, monthly
-  returns.
+- **Analytics**: risk against return, distribution of daily returns with VaR and ES, drawdown,
+  beta, correlation, rolling volatility, monthly returns.
 - **Data**: where the prices come from, every closing price, CSV download.
 - **About**: the formulas and their limits.
 
