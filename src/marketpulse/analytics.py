@@ -1,0 +1,126 @@
+"""Financial calculations. Pure functions: a table of prices in, numbers out."""
+
+from dataclasses import dataclass
+
+import numpy as np
+import pandas as pd
+
+from marketpulse.config import BASE, RISK_FREE_RATE, TRADING_DAYS
+
+
+@dataclass(frozen=True)
+class Metrics:
+    """Every indicator shown for one series. Rates are fractions: 0.05 means 5%."""
+
+    symbol: str
+    performance: float
+    volatility: float
+    sharpe: float
+    max_drawdown: float
+    beta: float
+    correlation: float
+    best_day: float
+    worst_day: float
+    days_ahead: float
+
+
+def select_window(prices: pd.DataFrame, symbols: list[str], months: int) -> pd.DataFrame:
+    """Keep ``symbols`` over the last ``months``, on days when all of them have a price.
+
+    The first row is the last common trading day on or before the start of the period. That
+    row is the reference: a one month performance compares today with one month ago.
+    """
+    common = prices[symbols].dropna()
+    if len(common) < 3:
+        raise ValueError("At least three common trading days are needed")
+    start = common.index[-1] - pd.DateOffset(months=months)
+    first = max(common.index.searchsorted(start, side="right") - 1, 0)
+    return common.iloc[first:]
+
+
+def rebase(prices: pd.DataFrame) -> pd.DataFrame:
+    """Scale every series so that it starts at 100."""
+    return prices / prices.iloc[0] * BASE
+
+
+def daily_returns(prices: pd.DataFrame) -> pd.DataFrame:
+    """Simple return of each day compared with the previous one."""
+    return prices.pct_change().iloc[1:]
+
+
+def performance(prices: pd.DataFrame) -> pd.Series:
+    """Total change between the first and the last price."""
+    return prices.iloc[-1] / prices.iloc[0] - 1
+
+
+def volatility(returns: pd.DataFrame) -> pd.Series:
+    """Standard deviation of daily returns, scaled to one year."""
+    return returns.std() * np.sqrt(TRADING_DAYS)
+
+
+def sharpe_ratio(returns: pd.DataFrame, risk_free: float = RISK_FREE_RATE) -> pd.Series:
+    """Annualised mean return above the risk-free rate, divided by volatility.
+
+    A series that never moves has no defined ratio, so the result is NaN.
+    """
+    risk = volatility(returns)
+    return (returns.mean() * TRADING_DAYS - risk_free) / risk.where(risk > 1e-12)
+
+
+def drawdown(prices: pd.DataFrame) -> pd.DataFrame:
+    """Distance from the highest price reached so far (zero or negative)."""
+    return prices / prices.cummax() - 1
+
+
+def rolling_volatility(returns: pd.DataFrame, window: int = 21) -> pd.DataFrame:
+    """Annualised volatility over a moving window of about one month."""
+    return (returns.rolling(window).std() * np.sqrt(TRADING_DAYS)).dropna()
+
+
+def beta(returns: pd.DataFrame, index_symbol: str) -> pd.Series:
+    """Sensitivity to the index: 1.2 means moves about 20% larger than the index."""
+    return returns.cov()[index_symbol] / returns[index_symbol].var()
+
+
+def excess_returns(returns: pd.DataFrame, index_symbol: str) -> pd.DataFrame:
+    """Daily return of each instrument minus the daily return of the index."""
+    return returns.drop(columns=index_symbol).sub(returns[index_symbol], axis=0)
+
+
+def monthly_returns(prices: pd.DataFrame) -> pd.DataFrame:
+    """Return of each calendar month. The first and last months can be partial."""
+    month_ends = prices.groupby(prices.index.to_period("M")).last()
+    previous = month_ends.shift(1)
+    previous.iloc[0] = prices.iloc[0]
+    return month_ends / previous - 1
+
+
+def simulate_investment(prices: pd.DataFrame, amount: float) -> pd.Series:
+    """Final value of ``amount`` invested on the first day, without fees or dividends."""
+    if amount < 0:
+        raise ValueError("The amount cannot be negative")
+    return amount * (1 + performance(prices))
+
+
+def summarise(
+    prices: pd.DataFrame, index_symbol: str, risk_free: float = RISK_FREE_RATE
+) -> dict[str, Metrics]:
+    """Compute every indicator for every column of ``prices``."""
+    returns = daily_returns(prices)
+    table = pd.DataFrame(
+        {
+            "performance": performance(prices),
+            "volatility": volatility(returns),
+            "sharpe": sharpe_ratio(returns, risk_free),
+            "max_drawdown": drawdown(prices).min(),
+            "beta": beta(returns, index_symbol),
+            "correlation": returns.corr()[index_symbol],
+            "best_day": returns.max(),
+            "worst_day": returns.min(),
+            "days_ahead": returns.gt(returns[index_symbol], axis=0).mean(),
+        }
+    )
+    return {
+        symbol: Metrics(symbol=symbol, **{key: float(value) for key, value in row.items()})
+        for symbol, row in table.iterrows()
+    }
