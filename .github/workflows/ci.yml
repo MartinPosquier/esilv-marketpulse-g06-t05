@@ -46,10 +46,29 @@ jobs:
       - run: pip install -r requirements.txt -e ".[dev]"
       - run: pytest -m "not network" --cov=marketpulse --cov-report=term-missing
 
+  linux:
+    name: Linux installation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: make setup
+      - run: make check
+      - run: .venv/bin/marketpulse report --offline
+      - name: Start the dashboard and open every page
+        run: |
+          .venv/bin/marketpulse serve --offline &
+          for page in "" analytics data about; do
+            curl --fail --silent --show-error --output /dev/null \
+              --retry 20 --retry-delay 1 --retry-connrefused "http://127.0.0.1:8050/$page"
+          done
+
   build:
     name: Build package
     runs-on: ubuntu-latest
-    needs: [quality, tests]
+    needs: [quality, tests, linux]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
