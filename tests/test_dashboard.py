@@ -168,3 +168,10 @@ def test_daily_gaps_are_cut_but_the_hover_keeps_the_real_value(offline):
     assert len(bars) == 2
     assert max(abs(value) for bar in bars for value in bar.y) == limit
     assert max(abs(value) for bar in bars for value in bar.customdata) == gaps.abs().max().max()
+
+
+def test_performance_chart_shows_the_rsi_of_both_instruments(offline):
+    result = compare("us", "MSFT", "NVDA", "1M")
+    traces = {trace.name: trace for trace in figures.performance_chart(result).data}
+    for item in (result.first, result.second):
+        assert list(traces[f"{item.short} RSI"].y) == result.rsi()[item.symbol].tolist()

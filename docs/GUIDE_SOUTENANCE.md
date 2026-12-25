@@ -39,6 +39,7 @@ calcule les indicateurs et les affiche dans un dashboard Dash ou dans le termina
 | Volatilité annuelle | écart-type des rendements quotidiens × √252 | Plus elle est haute, plus le prix bouge |
 | Ratio de Sharpe | (rendement moyen × 252 − 3 %) ÷ volatilité | Rendement gagné par unité de risque |
 | Drawdown | prix ÷ plus haut atteint − 1 | Perte depuis le dernier sommet |
+| RSI (14 jours) | gain moyen ÷ (gain moyen + perte moyenne) × 100 | Au-dessus de 70 : suracheté. Sous 30 : survendu |
 | Bêta | covariance avec l'indice ÷ variance de l'indice | 1,2 : amplifie le marché de 20 % environ |
 
 ## Questions probables

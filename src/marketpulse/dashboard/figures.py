@@ -13,6 +13,9 @@ from marketpulse.dashboard import theme
 # Room for the price axis and the value tags on its right side.
 AXIS_MARGIN = 98
 MIN_ROLLING_POINTS = 5
+# Usual reading: oversold below 30, overbought above 70. The range leaves room for the title.
+RSI_LIMITS = (30, 70)
+RSI_RANGE = (0, 108)
 
 # Short horizontal dates: months over long periods, days over short ones.
 DATE_TICKS = {
@@ -78,6 +81,50 @@ def _style(figure: go.Figure, height: int) -> go.Figure:
     )
 
 
+def _add_tags(figure: go.Figure, tags: list[tuple], suffix: str = "", axis: str = "y") -> None:
+    """Write each last value on the price axis. A tag is (instrument, colour, value, height)."""
+    for item, color, value, height in tags:
+        figure.add_annotation(
+            x=1,
+            xref="paper",
+            y=height,
+            yref=axis,
+            text=f"{item.short} {value:.1f}{suffix}".replace("-", "\u2212"),
+            showarrow=False,
+            xanchor="left",
+            bgcolor=color,
+            borderpad=3,
+            xshift=3,
+            font={"color": theme.PAGE, "size": 12, "weight": 500},
+        )
+
+
+def _add_pane_title(figure: go.Figure, axis: str, text: str) -> None:
+    """Name a pane, and draw the line that separates it from the one above."""
+    figure.add_annotation(
+        text=text,
+        x=0,
+        xref="paper",
+        xanchor="left",
+        xshift=4,
+        y=1,
+        yref=f"{axis} domain",
+        yanchor="top",
+        showarrow=False,
+        font={"color": theme.MUTED, "size": 12},
+    )
+    figure.add_shape(
+        type="line",
+        x0=0,
+        x1=1,
+        xref="paper",
+        y0=1,
+        y1=1,
+        yref=f"{axis} domain",
+        line={"color": theme.STRONG, "width": 1},
+    )
+
+
 def _add_lines(
     figure: go.Figure, result: Comparison, values: pd.DataFrame, plot_height: int, suffix: str = ""
 ) -> tuple[float, float]:
@@ -101,19 +148,7 @@ def _add_lines(
             line={"color": color, "width": 1.5 if item == result.index else 2},
             hovertemplate=f"%{{y:.1f}}{suffix}",
         )
-    for item, color, end, tag in zip(result.series, theme.SERIES, ends, tags, strict=True):
-        figure.add_annotation(
-            x=1,
-            xref="paper",
-            y=tag,
-            text=f"{item.short} {end:.1f}{suffix}".replace("-", "\u2212"),
-            showarrow=False,
-            xanchor="left",
-            bgcolor=color,
-            borderpad=3,
-            xshift=3,
-            font={"color": theme.PAGE, "size": 12, "weight": 500},
-        )
+    _add_tags(figure, list(zip(result.series, theme.SERIES, ends, tags, strict=True)), suffix)
     return low, high
 
 
@@ -137,18 +172,47 @@ def pulse_data(result: Comparison) -> tuple[pd.DataFrame, int]:
     return excess, max(math.ceil(excess.abs().stack().quantile(0.98)), 1)
 
 
-def performance_chart(result: Comparison) -> go.Figure:
-    """Base 100 lines, with one pane per instrument for its daily gap with the index.
+def _add_rsi(figure: go.Figure, result: Comparison, axis: str, plot_height: int) -> None:
+    """RSI of both instruments, with the usual 30 to 70 band."""
+    low, high = RSI_LIMITS
+    figure.add_hrect(y0=low, y1=high, yref=axis, fillcolor=theme.BAND, line_width=0, layer="below")
+    for level in RSI_LIMITS:
+        figure.add_hline(
+            y=level, yref=axis, line={"color": theme.STRONG, "width": 1, "dash": "dot"}
+        )
+    table = result.rsi()
+    lines = list(zip(result.series[:2], theme.SERIES, strict=False))
+    for item, color in reversed(lines):
+        figure.add_scatter(
+            x=table.index,
+            y=table[item.symbol],
+            yaxis=axis,
+            name=f"{item.short} RSI",
+            mode="lines",
+            line={"color": color, "width": 1.5},
+            hovertemplate="%{y:.1f}",
+        )
+    ends = [float(table[item.symbol].iloc[-1]) for item, _ in lines]
+    heights = spread(ends, gap=RSI_RANGE[1] * 23 / plot_height)
+    tags = zip(lines, ends, heights, strict=True)
+    _add_tags(figure, [(*line, end, height) for line, end, height in tags], axis=axis)
+    _add_pane_title(figure, axis, f"RSI, 14 days (band from {low} to {high})")
 
-    The three parts share one time axis, so the crosshair reads the same day everywhere.
+
+def performance_chart(result: Comparison) -> go.Figure:
+    """Base 100 lines, then RSI, then the daily gap of each instrument with the index.
+
+    The panes share one time axis, so the crosshair reads the same day everywhere.
     """
     figure = go.Figure()
-    height, main_share = 560, 0.7
-    limits = _add_lines(
-        figure, result, analytics.rebase(result.prices), int((height - 36) * main_share)
-    )
+    height = 720
+    plot = height - 36
+    limits = _add_lines(figure, result, analytics.rebase(result.prices), int(plot * 0.54))
+    figure.add_hline(y=BASE, line={"color": theme.STRONG, "width": 1})
+    _add_rsi(figure, result, "y2", int(plot * 0.22))
+
     gaps, limit = pulse_data(result)
-    for axis, item in (("y2", result.first), ("y3", result.second)):
+    for axis, item in (("y3", result.first), ("y4", result.second)):
         values = gaps[item.symbol]
         figure.add_bar(
             x=values.index,
@@ -160,44 +224,29 @@ def performance_chart(result: Comparison) -> go.Figure:
             marker_line_width=0,
             hovertemplate="%{customdata:+.1f} points",
         )
-        figure.add_annotation(
-            text=f"{item.short} less {result.index.short}, daily, in points (cut at {limit})",
-            x=0,
-            xref="paper",
-            xanchor="left",
-            xshift=4,
-            y=1,
-            yref=f"{axis} domain",
-            yanchor="top",
-            showarrow=False,
-            font={"color": theme.MUTED, "size": 12},
-        )
-        # The line that separates this pane from the one above.
-        figure.add_shape(
-            type="line",
-            x0=0,
-            x1=1,
-            xref="paper",
-            y0=1,
-            y1=1,
-            yref=f"{axis} domain",
-            line={"color": theme.STRONG, "width": 1},
-        )
-    figure.add_hline(y=BASE, line={"color": theme.STRONG, "width": 1})
+        title = f"{item.short} less {result.index.short}, daily, in points (cut at {limit})"
+        _add_pane_title(figure, axis, title)
+
     pane = {"range": [-limit, limit * 1.9], "tickvals": [-limit, 0, limit], "showgrid": False}
     figure.update_layout(
-        yaxis={"domain": [1 - main_share, 1], "range": limits},
-        yaxis2={"domain": [0.15, 0.3], **pane},
-        yaxis3={"domain": [0, 0.15], **pane},
+        yaxis={"domain": [0.46, 1], "range": limits},
+        yaxis2={
+            "domain": [0.24, 0.46],
+            "range": RSI_RANGE,
+            "tickvals": RSI_LIMITS,
+            "showgrid": False,
+        },
+        yaxis3={"domain": [0.12, 0.24], **pane},
+        yaxis4={"domain": [0, 0.12], **pane},
         hoversubplots="axis",
         bargap=0.3,
     )
     _style(figure, height)
     figure.update_xaxes(
-        anchor="y3", range=[result.prices.index[0], result.prices.index[-1]], **DATE_TICKS
+        anchor="y4", range=[result.prices.index[0], result.prices.index[-1]], **DATE_TICKS
     )
-    for axis in (figure.layout.yaxis2, figure.layout.yaxis3):
-        axis.update(zeroline=True, zerolinecolor=theme.STRONG, ticksuffix="")
+    for axis in (figure.layout.yaxis3, figure.layout.yaxis4):
+        axis.update(zeroline=True, zerolinecolor=theme.STRONG)
     return figure
 
 

@@ -109,8 +109,12 @@ def dashboard(result: Comparison) -> list:
             "First day = 100",
             chart(
                 figures.performance_chart(result),
-                f"Base 100 line chart. {headline}. {detail} Below, daily return of each "
-                f"instrument minus the {result.index.short}.",
+                f"Base 100 line chart. {headline}. {detail} Below, RSI of each instrument, then "
+                f"its daily return minus the {result.index.short}.",
+            ),
+            html.P(
+                "RSI above 70: possibly overbought. Below 30: possibly oversold.",
+                className="hint",
             ),
         ),
         html.Div(
@@ -375,6 +379,7 @@ def about() -> list:
             f"(mean daily return × 252 − {RISK_FREE_RATE:.0%}) ÷ annual volatility",
         ),
         ("Drawdown", "price ÷ highest price so far − 1"),
+        ("RSI", "average gain ÷ (average gain + average loss) × 100, smoothed over 14 days"),
         ("Beta", "covariance with the index ÷ variance of the index"),
     ]
     return [
